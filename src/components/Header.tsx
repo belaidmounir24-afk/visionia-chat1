@@ -12,6 +12,8 @@ import {
   Square,
 } from 'lucide-react';
 
+import { AiProvider } from '../types';
+
 interface HeaderProps {
   isDark: boolean;
   onToggleTheme: () => void;
@@ -25,6 +27,7 @@ interface HeaderProps {
   isSpeaking: boolean;
   onStopSpeech: () => void;
   messageCount: number;
+  aiProvider?: AiProvider;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -40,6 +43,7 @@ export const Header: React.FC<HeaderProps> = ({
   isSpeaking,
   onStopSpeech,
   messageCount,
+  aiProvider = 'gemini',
 }) => {
   return (
     <header className="sticky top-0 z-30 w-full border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md transition-colors">
@@ -63,7 +67,9 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
               </span>
-              <span className="truncate">Gemini Multimodal • Web Speech API</span>
+              <span className="truncate">
+                {aiProvider === 'claude' ? 'Claude 3.5 Sonnet (Anthropic)' : 'Gemini Multimodal'} • Web Speech API
+              </span>
             </div>
           </div>
         </div>

@@ -1,4 +1,5 @@
 export type FileCategory = 'image' | 'video';
+export type AiProvider = 'gemini' | 'claude';
 
 export interface VideoFrame {
   timestamp: number;
@@ -41,73 +42,6 @@ export interface TokenUsage {
   modelName: string;
 }
 
-export type AiMode = 'RAG' | 'CAG';
-
-export interface Citation {
-  id: string;
-  documentTitle: string;
-  sourceFile: string;
-  pageOrSection?: string;
-  chunkSnippet: string;
-  similarityScore: number;
-}
-
-export interface RagQueryPayload {
-  query: string;
-  topK?: number;
-  minSimilarity?: number;
-  filterDocumentId?: string;
-}
-
-export interface RagQueryResponse {
-  success: boolean;
-  mode: 'RAG';
-  answer: string;
-  citations: Citation[];
-  metrics: {
-    retrievalLatencyMs: number;
-    generationLatencyMs: number;
-    totalLatencyMs: number;
-    tokensUsed: {
-      prompt: number;
-      completion: number;
-      total: number;
-    };
-  };
-}
-
-export interface CagQueryPayload {
-  query: string;
-  contextKey: string;
-  overrideTemperature?: number;
-}
-
-export interface CagQueryResponse {
-  success: boolean;
-  mode: 'CAG';
-  answer: string;
-  contextKey: string;
-  cacheHit: boolean;
-  metrics: {
-    contextSizeTokens: number;
-    generationLatencyMs: number;
-    totalLatencyMs: number;
-    tokensUsed: {
-      prompt: number;
-      completion: number;
-      total: number;
-    };
-  };
-}
-
-export interface CagContextInfo {
-  key: string;
-  title: string;
-  reference: string;
-  tokenCount: number;
-  description: string;
-}
-
 export interface ChatMessage {
   id: string;
   role: 'user' | 'model' | 'system';
@@ -118,12 +52,6 @@ export interface ChatMessage {
   canRetry?: boolean;
   rawError?: string;
   usage?: TokenUsage;
-  aiMode?: AiMode;
-  citations?: Citation[];
-  ragMetrics?: RagQueryResponse['metrics'];
-  cagMetrics?: CagQueryResponse['metrics'];
-  contextKey?: string;
-  cacheHit?: boolean;
 }
 
 export interface SlashCommand {

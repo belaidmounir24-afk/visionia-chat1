@@ -23,17 +23,24 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     category: 'action',
   },
   {
+    name: '/pdf',
+    aliases: ['/rapport-pdf'],
+    description: "Génère et télécharge le rapport d'analyse au format PDF.",
+    usage: '/pdf',
+    category: 'action',
+  },
+  {
+    name: '/excel',
+    aliases: ['/xlsx', '/rapport-excel'],
+    description: 'Génère et télécharge les résultats et métriques au format Excel (.xlsx).',
+    usage: '/excel',
+    category: 'action',
+  },
+  {
     name: '/exemple',
     aliases: ['/demo', '/sample'],
     description: "Charge l'infographie modèle (MCP vs RAG vs Agents IA) pour tester.",
     usage: '/exemple',
-    category: 'action',
-  },
-  {
-    name: '/mode',
-    aliases: ['/style'],
-    description: 'Bascule entre mode de réponse détaillé et mode synthétique.',
-    usage: '/mode [detaille|concis]',
     category: 'action',
   },
   {
@@ -48,6 +55,20 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     aliases: ['/voix', '/audio', '/settings'],
     description: "Ouvre les réglages de synthèse vocale Web Speech API et les préférences.",
     usage: '/reglages',
+    category: 'action',
+  },
+  {
+    name: '/claude',
+    aliases: ['/anthropic', '/sonnet'],
+    description: "Bascule l'analyse multimodale sur Anthropic Claude 3.5 Sonnet (@anthropic-ai/sdk).",
+    usage: '/claude',
+    category: 'action',
+  },
+  {
+    name: '/gemini',
+    aliases: ['/google'],
+    description: "Bascule l'analyse multimodale sur Gemini Multimodal (par défaut).",
+    usage: '/gemini',
     category: 'action',
   },
 ];

@@ -1,17 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
+  Volume1,
   Volume2,
   VolumeX,
   Settings,
-  Sparkles,
   Play,
   Square,
-  Check,
-  AlertCircle,
   Gauge,
-  Sliders,
+  Cpu,
+  Check,
 } from 'lucide-react';
+import { AiProvider } from '../types';
 import {
   SpeechSettings,
   getAvailableVoices,
@@ -24,8 +24,8 @@ interface SettingsModalProps {
   onClose: () => void;
   settings: SpeechSettings;
   onUpdateSettings: (newSettings: SpeechSettings) => void;
-  answerMode: 'detaille' | 'concis';
-  onUpdateAnswerMode: (mode: 'detaille' | 'concis') => void;
+  aiProvider: AiProvider;
+  onUpdateAiProvider: (provider: AiProvider) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -33,12 +33,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings,
   onUpdateSettings,
-  answerMode,
-  onUpdateAnswerMode,
+  aiProvider,
+  onUpdateAiProvider,
 }) => {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [isPlayingSample, setIsPlayingSample] = useState(false);
+  const [healthStatus, setHealthStatus] = useState<{
+    hasApiKey: boolean;
+    hasAnthropicKey: boolean;
+  } | null>(null);
+  const lastNonZeroVolumeRef = useRef<number>(settings.volume > 0 ? settings.volume : 1.0);
   const isSupported = isSpeechSynthesisSupported();
+
+  useEffect(() => {
+    if (settings.volume > 0) {
+      lastNonZeroVolumeRef.current = settings.volume;
+    }
+  }, [settings.volume]);
 
   // Charger les voix du système
   useEffect(() => {
@@ -69,6 +80,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   }, [isOpen, isPlayingSample]);
 
+  // Charger l'état des clés serveur à l'ouverture
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    fetch('/api/health')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) {
+          setHealthStatus({
+            hasApiKey: Boolean(data.hasApiKey),
+            hasAnthropicKey: Boolean(data.hasAnthropicKey),
+          });
+        }
+      })
+      .catch(() => {
+        // Ignorer silencieusement si hors-ligne
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const handleTestVoice = () => {
@@ -92,7 +125,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     utterance.volume = settings.volume;
 
     if (settings.voiceUri) {
-      const found = voices.find((v) => v.voiceURI === settings.voiceUri);
+      const found = voices.find(
+        (v) => v.voiceURI === settings.voiceUri || v.name === settings.voiceUri
+      );
       if (found) {
         utterance.voice = found;
       }
@@ -103,12 +138,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         utterance.voice = frVoice;
       }
     }
+    utterance.lang = utterance.voice?.lang || 'fr-FR';
 
     utterance.onstart = () => setIsPlayingSample(true);
     utterance.onend = () => setIsPlayingSample(false);
     utterance.onerror = () => setIsPlayingSample(false);
 
     window.speechSynthesis.speak(utterance);
+  };
+
+  const volumePercent = Math.round(settings.volume * 100);
+  const handleToggleMute = () => {
+    if (settings.volume > 0) {
+      lastNonZeroVolumeRef.current = settings.volume;
+      onUpdateSettings({ ...settings, volume: 0 });
+    } else {
+      onUpdateSettings({
+        ...settings,
+        volume: lastNonZeroVolumeRef.current > 0 ? lastNonZeroVolumeRef.current : 1.0,
+      });
+    }
   };
 
   return (
@@ -149,6 +198,93 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Corps des réglages */}
         <div className="p-6 space-y-6 overflow-y-auto">
+          {/* Section Fournisseur IA */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider text-[11px]">
+                  Moteur d'Analyse Multimodale
+                </h3>
+              </div>
+              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                {aiProvider === 'claude' ? 'Anthropic SDK' : 'Google GenAI'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => onUpdateAiProvider('gemini')}
+                className={`p-3.5 rounded-xl border text-left transition-all ${
+                  aiProvider === 'gemini'
+                    ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-500 ring-1 ring-emerald-500/40'
+                    : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Gemini Multimodal
+                  </span>
+                  {aiProvider === 'gemini' && (
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  Images &amp; vidéos haute vélocité
+                </p>
+                {healthStatus && (
+                  <span
+                    className={`inline-block mt-2 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                      healthStatus.hasApiKey
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300'
+                    }`}
+                  >
+                    {healthStatus.hasApiKey ? 'Clé prête' : 'Clé non détectée'}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onUpdateAiProvider('claude')}
+                className={`p-3.5 rounded-xl border text-left transition-all ${
+                  aiProvider === 'claude'
+                    ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-500 ring-1 ring-emerald-500/40'
+                    : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Claude 3.5 Sonnet
+                  </span>
+                  {aiProvider === 'claude' && (
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  SDK @anthropic-ai/sdk (Vision)
+                </p>
+                {healthStatus && (
+                  <span
+                    className={`inline-block mt-2 text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                      healthStatus.hasAnthropicKey
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300'
+                    }`}
+                  >
+                    {healthStatus.hasAnthropicKey
+                      ? 'Clé prête'
+                      : 'ANTHROPIC_API_KEY requise'}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-200/80 dark:border-slate-800" />
+
           {/* Section Synthèse Vocale */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -176,10 +312,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   htmlFor="toggle-auto-read"
                   className="text-sm font-semibold text-slate-900 dark:text-slate-100 cursor-pointer"
                 >
-                  Lire les réponses à haute voix
+                  Lecture automatique du dernier message
                 </label>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  L'assistant lira automatiquement chaque nouvelle réponse générée dès sa réception.
+                  Lit automatiquement le dernier message de l'IA à haute voix dès sa réception.
                 </p>
               </div>
               <button
@@ -230,12 +366,93 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
                     <option value="">Voix française recommandée par défaut</option>
-                    {voices.map((v) => (
-                      <option key={v.voiceURI} value={v.voiceURI}>
-                        {v.name} ({v.lang})
-                      </option>
-                    ))}
+                    {voices.map((v, index) => {
+                      const voiceKey = `voice-${index}-${v.voiceURI || v.name || v.lang}`;
+                      const voiceValue = v.voiceURI || v.name;
+                      return (
+                        <option key={voiceKey} value={voiceValue}>
+                          {v.name} ({v.lang})
+                        </option>
+                      );
+                    })}
                   </select>
+                </div>
+
+                {/* Contrôle spécifique du volume */}
+                <div className="space-y-2 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800">
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleToggleMute}
+                        className="w-7 h-7 rounded-lg flex items-center justify-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                        title={settings.volume === 0 ? 'Rétablir le volume' : 'Couper le volume'}
+                        aria-label={settings.volume === 0 ? 'Rétablir le volume' : 'Couper le volume'}
+                      >
+                        {settings.volume === 0 ? (
+                          <VolumeX className="w-3.5 h-3.5 text-rose-500" />
+                        ) : settings.volume < 0.5 ? (
+                          <Volume1 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        )}
+                      </button>
+                      <label
+                        htmlFor="slider-volume"
+                        className="font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+                      >
+                        Volume de lecture
+                      </label>
+                    </div>
+                    <span
+                      className={`font-mono font-bold ${
+                        settings.volume === 0
+                          ? 'text-rose-500'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {settings.volume === 0 ? 'Muet (0%)' : `${volumePercent}%`}
+                    </span>
+                  </div>
+                  <input
+                    id="slider-volume"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={settings.volume}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        ...settings,
+                        volume: parseFloat(e.target.value),
+                      })
+                    }
+                    aria-label="Volume de la synthèse vocale"
+                    className="w-full accent-emerald-600 cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400 font-mono">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ ...settings, volume: 0 })}
+                      className="hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                    >
+                      0% (Muet)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ ...settings, volume: 0.5 })}
+                      className="hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                    >
+                      50%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ ...settings, volume: 1.0 })}
+                      className="hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                    >
+                      100% (Max)
+                    </button>
+                  </div>
                 </div>
 
                 {/* Vitesse de lecture (Débit) */}
@@ -295,54 +512,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </div>
             )}
-          </div>
-
-          {/* Section Style de réponse */}
-          <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider text-[11px]">
-                Format des Réponses
-              </h3>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => onUpdateAnswerMode('detaille')}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  answerMode === 'detaille'
-                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-100 font-semibold ring-1 ring-emerald-500'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-700 dark:text-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-bold">Détaillé</span>
-                  {answerMode === 'detaille' && <Check className="w-4 h-4 text-emerald-600" />}
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  Analyses complètes, articles de lois et démarches détaillées.
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onUpdateAnswerMode('concis')}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  answerMode === 'concis'
-                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-100 font-semibold ring-1 ring-emerald-500'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-700 dark:text-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-bold">Synthétique</span>
-                  {answerMode === 'concis' && <Check className="w-4 h-4 text-emerald-600" />}
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  Résumés percutants, idéal pour une lecture vocale rapide.
-                </p>
-              </button>
-            </div>
           </div>
         </div>
 

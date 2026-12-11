@@ -11,7 +11,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const PORT =
+  Number(process.env.DEFAULT_APP_PORT) ||
+  (process.env.PORT && process.env.PORT !== process.env.NGINX_PORT
+    ? Number(process.env.PORT)
+    : 3000);
 
 // Configuration CORS pour permettre les requêtes depuis l'application Android (émulateur 10.0.2.2 ou mobile réel)
 app.use(cors());

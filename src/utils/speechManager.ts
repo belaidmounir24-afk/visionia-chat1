@@ -24,7 +24,20 @@ export function loadSpeechSettings(): SpeechSettings {
     const raw = localStorage.getItem(STORAGE_KEY_SPEECH);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...DEFAULT_SPEECH_SETTINGS, ...parsed };
+      const merged = { ...DEFAULT_SPEECH_SETTINGS, ...parsed };
+      return {
+        ...merged,
+        autoRead: Boolean(merged.autoRead),
+        volume: typeof merged.volume === 'number' && !Number.isNaN(merged.volume)
+          ? Math.min(1, Math.max(0, merged.volume))
+          : DEFAULT_SPEECH_SETTINGS.volume,
+        rate: typeof merged.rate === 'number' && !Number.isNaN(merged.rate)
+          ? Math.min(1.5, Math.max(0.8, merged.rate))
+          : DEFAULT_SPEECH_SETTINGS.rate,
+        pitch: typeof merged.pitch === 'number' && !Number.isNaN(merged.pitch)
+          ? Math.min(1.2, Math.max(0.8, merged.pitch))
+          : DEFAULT_SPEECH_SETTINGS.pitch,
+      };
     }
   } catch {
     // Échec de lecture local storage
@@ -64,13 +77,6 @@ export function cleanTextForSpeech(text: string): string {
     .replace(/[*_#~>•-]/g, ' ')
     // Remplacer les tirets doubles par des pauses
     .replace(/--+/g, ', ')
-    // Remplacer abréviations fréquentes pour une meilleure diction
-    .replace(/\bArt\./gi, 'Article ')
-    .replace(/\bAl\./gi, 'Alinéa ')
-    .replace(/\bD\.P\./gi, 'Décret présidentiel ')
-    .replace(/\bCDC\b/g, 'Cahier des charges ')
-    .replace(/\bBOMOP\b/g, 'BOMOP ')
-    .replace(/\bCHU\b/g, 'C-H-U ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -81,9 +87,21 @@ export function cleanTextForSpeech(text: string): string {
 export function getAvailableVoices(): SpeechSynthesisVoice[] {
   if (!isSpeechSynthesisSupported()) return [];
   const voices = window.speechSynthesis.getVoices();
-  
+
+  // Déduplication des voix identiques (certains moteurs Android TTS exposent plusieurs instances pour la même langue/URI)
+  const seen = new Set<string>();
+  const uniqueVoices: SpeechSynthesisVoice[] = [];
+
+  for (const voice of voices) {
+    const id = voice.voiceURI ? voice.voiceURI.trim() : `${voice.name}__${voice.lang}`;
+    if (!seen.has(id)) {
+      seen.add(id);
+      uniqueVoices.push(voice);
+    }
+  }
+
   // Tri : voix françaises en tête, puis alphabétique
-  return [...voices].sort((a, b) => {
+  return uniqueVoices.sort((a, b) => {
     const aIsFr = a.lang.toLowerCase().startsWith('fr');
     const bIsFr = b.lang.toLowerCase().startsWith('fr');
     if (aIsFr && !bIsFr) return -1;

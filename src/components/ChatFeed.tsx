@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { ChatMessage } from '../types';
 import { formatDuration, formatFileSize } from '../utils/fileProcessor';
+import { ExportSection } from './ExportSection';
 
 interface ChatFeedProps {
   messages: ChatMessage[];
@@ -213,6 +214,8 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
             <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-500 transition-colors" />
           </button>
         </div>
+
+        <ExportSection messages={messages} />
       </div>
     );
   }
@@ -477,6 +480,8 @@ export const ChatFeed: React.FC<ChatFeedProps> = ({
           </div>
         </div>
       )}
+
+      {!isLoading && <ExportSection messages={messages} />}
 
       <div ref={messagesEndRef} />
     </div>

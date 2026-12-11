@@ -6,6 +6,7 @@ import { MediaLightbox } from './components/MediaLightbox';
 import { CommandHelpModal } from './components/CommandHelpModal';
 import { SettingsModal } from './components/SettingsModal';
 import {
+  AiProvider,
   AttachedFile,
   AttachedFileSummary,
   ChatMessage,
@@ -24,10 +25,12 @@ import {
   isSpeechSynthesisSupported,
   getAvailableVoices,
 } from './utils/speechManager';
+import { downloadReport } from './utils/reportExporter';
 
 const STORAGE_KEY_MESSAGES = 'marchedz_command_messages_v1';
 const STORAGE_KEY_THEME = 'marchedz_command_theme';
 const STORAGE_KEY_MOTION = 'marchedz_command_motion';
+const STORAGE_KEY_PROVIDER = 'marchedz_ai_provider_v1';
 const SAMPLE_IMAGE_PATH = '/assets/aistudio/Screenshot_20261029_194653_1cf8afe2.jpg';
 
 export default function App() {
@@ -73,12 +76,34 @@ export default function App() {
 
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [answerMode, setAnswerMode] = useState<'detaille' | 'concis'>('detaille');
+  const [aiProvider, setAiProvider] = useState<AiProvider>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_PROVIDER);
+      if (saved === 'claude' || saved === 'gemini') return saved;
+    } catch {
+      // Ignorer
+    }
+    return 'gemini';
+  });
+
+  const handleUpdateAiProvider = (provider: AiProvider) => {
+    setAiProvider(provider);
+    try {
+      localStorage.setItem(STORAGE_KEY_PROVIDER, provider);
+    } catch {
+      // Ignorer
+    }
+  };
 
   // Synthèse vocale Web Speech API
   const [speechSettings, setSpeechSettings] = useState<SpeechSettings>(() => loadSpeechSettings());
+  const speechSettingsRef = useRef<SpeechSettings>(speechSettings);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
+
+  useEffect(() => {
+    speechSettingsRef.current = speechSettings;
+  }, [speechSettings]);
 
   const [lightbox, setLightbox] = useState<{
     isOpen: boolean;
@@ -106,20 +131,26 @@ export default function App() {
   const speakText = (text: string, messageId?: string) => {
     if (!isSpeechSynthesisSupported()) return;
 
+    const currentSettings = speechSettingsRef.current;
+
     // Arrêter toute lecture en cours
     stopSpeech();
+
+    if (currentSettings.volume <= 0) return;
 
     const cleaned = cleanTextForSpeech(text);
     if (!cleaned) return;
 
     const utterance = new SpeechSynthesisUtterance(cleaned);
-    utterance.rate = speechSettings.rate;
-    utterance.pitch = speechSettings.pitch;
-    utterance.volume = speechSettings.volume;
+    utterance.rate = currentSettings.rate;
+    utterance.pitch = currentSettings.pitch;
+    utterance.volume = Math.min(1, Math.max(0, currentSettings.volume));
 
     const voices = getAvailableVoices();
-    if (speechSettings.voiceUri) {
-      const found = voices.find((v) => v.voiceURI === speechSettings.voiceUri);
+    if (currentSettings.voiceUri) {
+      const found = voices.find(
+        (v) => v.voiceURI === currentSettings.voiceUri || v.name === currentSettings.voiceUri
+      );
       if (found) {
         utterance.voice = found;
       }
@@ -129,6 +160,7 @@ export default function App() {
         utterance.voice = frVoice;
       }
     }
+    utterance.lang = utterance.voice?.lang || 'fr-FR';
 
     utterance.onstart = () => {
       setIsSpeaking(true);
@@ -154,6 +186,7 @@ export default function App() {
   const handleToggleSpeechGlobal = () => {
     const nextVal = !speechSettings.autoRead;
     const updated: SpeechSettings = { ...speechSettings, autoRead: nextVal };
+    speechSettingsRef.current = updated;
     setSpeechSettings(updated);
     saveSpeechSettings(updated);
     if (!nextVal && isSpeaking) {
@@ -172,8 +205,12 @@ export default function App() {
 
   // Mise à jour et sauvegarde des réglages
   const handleUpdateSpeechSettings = (newSettings: SpeechSettings) => {
+    speechSettingsRef.current = newSettings;
     setSpeechSettings(newSettings);
     saveSpeechSettings(newSettings);
+    if (newSettings.volume === 0 && isSpeaking) {
+      stopSpeech();
+    }
   };
 
   // Arrêter la lecture lors du démontage
@@ -329,7 +366,10 @@ export default function App() {
       }));
 
       setSendProgress({
-        stage: "Transmission sécurisée à l'IA multimodale...",
+        stage:
+          aiProvider === 'claude'
+            ? 'Transmission sécurisée à Claude 3.5 Sonnet (Anthropic)...'
+            : "Transmission sécurisée à l'IA multimodale (Gemini)...",
         percent: 50,
       });
 
@@ -339,12 +379,10 @@ export default function App() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
+          provider: aiProvider,
           message: {
             role: 'user',
-            text:
-              answerMode === 'concis'
-                ? `${text.trim()} (Consigne supplémentaire : sois très concis et synthétique)`.trim()
-                : text.trim(),
+            text: text.trim(),
             files: filesSummary.map((f) => ({
               type: f.type,
               name: f.name,
@@ -384,7 +422,7 @@ export default function App() {
 
       setMessages((prev) => [...prev, assistantMessage]);
 
-      if (speechSettings.autoRead) {
+      if (speechSettingsRef.current.autoRead && speechSettingsRef.current.volume > 0) {
         speakText(assistantMessage.text, assistantMessage.id);
       }
     } catch (err: unknown) {
@@ -522,62 +560,64 @@ export default function App() {
         break;
       }
 
+      case '/pdf':
+      case '/rapport-pdf': {
+        try {
+          await downloadReport('pdf', messages);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `sys_${Date.now()}`,
+              role: 'system',
+              text: "Rapport d'analyse PDF généré et téléchargé (rapport_visionia.pdf).",
+              timestamp: new Date().toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+            },
+          ]);
+        } catch (err: unknown) {
+          setErrorMessage(
+            err instanceof Error
+              ? err.message
+              : 'Erreur lors de la génération du rapport PDF.'
+          );
+        }
+        break;
+      }
+
+      case '/excel':
+      case '/xlsx':
+      case '/rapport-excel': {
+        try {
+          await downloadReport('excel', messages);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `sys_${Date.now()}`,
+              role: 'system',
+              text: 'Tableau Excel généré et téléchargé (donnees_visionia.xlsx).',
+              timestamp: new Date().toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+            },
+          ]);
+        } catch (err: unknown) {
+          setErrorMessage(
+            err instanceof Error
+              ? err.message
+              : 'Erreur lors de la génération du fichier Excel.'
+          );
+        }
+        break;
+      }
+
       case '/exemple':
       case '/demo':
       case '/sample':
         await handleLoadSampleImage();
         break;
-
-      case '/mode': {
-        const target = args[0]?.toLowerCase();
-        if (target === 'concis') {
-          setAnswerMode('concis');
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `sys_${Date.now()}`,
-              role: 'system',
-              text: 'Mode de réponse configuré sur : Synthétique / Concis.',
-              timestamp: new Date().toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              }),
-            },
-          ]);
-        } else if (target === 'detaille') {
-          setAnswerMode('detaille');
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `sys_${Date.now()}`,
-              role: 'system',
-              text: 'Mode de réponse configuré sur : Détaillé et complet.',
-              timestamp: new Date().toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              }),
-            },
-          ]);
-        } else {
-          const nextMode = answerMode === 'detaille' ? 'concis' : 'detaille';
-          setAnswerMode(nextMode);
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `sys_${Date.now()}`,
-              role: 'system',
-              text: `Mode de réponse basculé vers : ${
-                nextMode === 'concis' ? 'Synthétique' : 'Détaillé'
-              }.`,
-              timestamp: new Date().toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              }),
-            },
-          ]);
-        }
-        break;
-      }
 
       case '/statut': {
         try {
@@ -588,9 +628,13 @@ export default function App() {
             {
               id: `sys_${Date.now()}`,
               role: 'system',
-              text: `Statut serveur : Opérationnel (${res.status}). Clé Gemini API : ${
+              text: `Statut serveur : Opérationnel (${res.status}). Moteur actif : ${
+                aiProvider === 'claude' ? 'Claude 3.5 Sonnet (Anthropic)' : 'Gemini Multimodal'
+              }. Clé Gemini : ${
                 data.hasApiKey ? 'Configurée' : 'Non détectée'
-              }. Modèle multimodal haute vélocité actif.`,
+              } • Clé Anthropic (Claude) : ${
+                data.hasAnthropicKey ? 'Configurée' : 'Non détectée'
+              }.`,
               timestamp: new Date().toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit',
@@ -602,6 +646,41 @@ export default function App() {
         }
         break;
       }
+
+      case '/claude':
+      case '/anthropic':
+      case '/sonnet':
+        handleUpdateAiProvider('claude');
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `sys_${Date.now()}`,
+            role: 'system',
+            text: 'Moteur basculé sur Anthropic Claude 3.5 Sonnet (@anthropic-ai/sdk).',
+            timestamp: new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          },
+        ]);
+        break;
+
+      case '/gemini':
+      case '/google':
+        handleUpdateAiProvider('gemini');
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `sys_${Date.now()}`,
+            role: 'system',
+            text: 'Moteur basculé sur Gemini Multimodal.',
+            timestamp: new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          },
+        ]);
+        break;
 
       case '/reglages':
       case '/settings':
@@ -665,6 +744,7 @@ export default function App() {
         isSpeaking={isSpeaking}
         onStopSpeech={stopSpeech}
         messageCount={messages.length}
+        aiProvider={aiProvider}
       />
 
 
@@ -715,14 +795,14 @@ export default function App() {
         onSelectCommand={(cmd) => handleExecuteCommand(cmd)}
       />
 
-      {/* Modale de réglages (Synthèse Vocale Web Speech API & Format) */}
+      {/* Modale de réglages (Moteur IA & Synthèse Vocale Web Speech API) */}
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         settings={speechSettings}
         onUpdateSettings={handleUpdateSpeechSettings}
-        answerMode={answerMode}
-        onUpdateAnswerMode={setAnswerMode}
+        aiProvider={aiProvider}
+        onUpdateAiProvider={handleUpdateAiProvider}
       />
 
       {/* Visionneuse haute résolution d'images et trames vidéo */}
